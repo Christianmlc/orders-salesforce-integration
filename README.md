@@ -118,16 +118,38 @@ External Orders related list. Use a fresh org, or add the list by hand and remov
 Then:
 
 1. **Account page.** Check that your Account page uses `Account Layout` and shows related lists.
-2. **Order lines (optional).** Open an External Order, choose *Edit Page*, drag `orderLines`
-   onto the page, save and activate.
-3. **Orders API (optional).** The Named Credential `Orders_API` points to the fictional
-   `https://orders.example.test/v1`. For a live demo, set its URL to a mock service, then in
-   Setup > Named Credentials > External Credentials > Orders API > principal `Integration`,
-   add an authentication parameter named `Token` with any value.
+2. **Orders API token.** Required for callouts. The mock accepts any non-empty value:
 
-Without step 3, statuses still update; `Amount` stays empty, the Account is named with its
-friendly ID, `Sync Error` is filled after the retries, and the lines component shows an
-unavailable message.
+   ```bash
+   scripts/set-token.sh orders
+   ```
+
+**Mock Orders API.** The spec's base URL is fictional, so the Named Credential `Orders_API`
+points to static JSON in this repository (`mock/v1`), served by jsDelivr. It covers only the
+sample account and its two orders; the data for `ord_52ab10` beyond the spec's list entry is
+invented. It does not check the token, page results or return `429`. For the real service,
+change the Named Credential URL and store its token.
+
+The order record page with the live `orderLines` component is deployed and set as the
+default for External Orders.
+
+Without the token, statuses still update; `Amount` stays empty, the Account is named with its
+friendly ID, `Sync Error` is filled, and the lines component shows an unavailable message.
+
+## Security
+
+| Concern | Control |
+|---|---|
+| Who may call the endpoint | Salesforce OAuth session, plus a valid HMAC signature |
+| Webhook secret | Protected hierarchy custom setting, set after deploy. Administrators can read it |
+| Outbound authentication | Named Credential + External Credential; the token is stored by Salesforce, not in source |
+| Who may call Orders | Only users granted the credential principal by the permission set |
+| Record access | Processing runs `without sharing`; the live lines read is enforced in user mode |
+
+Not done: the OAuth client app and dedicated integration user for the sender are not part of
+this repository (the simulation uses your CLI session), there is a single permission set with
+write access where agents should be read-only, and the secret has no rotation. The webhook
+secret shown here is the exercise fixture, not a real credential.
 
 ## Simulate events
 

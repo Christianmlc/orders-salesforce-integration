@@ -1,0 +1,24 @@
+{
+  "id": "ord_77d1e9",
+  "friendlyId": "OR-261001-017-2231",
+  "accountId": "acct_8f3c2a",
+  "participantRef": "p_4411",
+  "status": "sent",
+  "amount": {
+    "value": "1250.00",
+    "currency": "USD"
+  },
+  "lines": [
+    {
+      "id": "ol_1",
+      "type": "rollover",
+      "status": "sent",
+      "amount": {
+        "value": "1250.00",
+        "currency": "USD"
+      }
+    }
+  ],
+  "createdAt": "2026-10-01T16:20:05Z",
+  "updatedAt": "2026-10-12T14:03:11Z"
+}
