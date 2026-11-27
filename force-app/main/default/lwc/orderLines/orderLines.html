@@ -1,0 +1,21 @@
+<template>
+    <lightning-card title="Order lines (live from Orders)">
+        <div class="slds-var-p-horizontal_medium">
+            <template lwc:if={details.data}>
+                <p>Participant: {details.data.participantRef}</p>
+                <lightning-datatable
+                    key-field="id"
+                    data={details.data.lines}
+                    columns={columns}
+                    hide-checkbox-column
+                ></lightning-datatable>
+            </template>
+            <template lwc:elseif={details.error}>
+                <p role="alert">{details.error.body.message}</p>
+            </template>
+            <template lwc:else>
+                <lightning-spinner alternative-text="Loading order lines"></lightning-spinner>
+            </template>
+        </div>
+    </lightning-card>
+</template>
