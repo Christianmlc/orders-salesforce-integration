@@ -17,8 +17,21 @@ public with sharing class OrderEvent {
     public String accountFriendlyId { get; private set; }
 
     public static OrderEvent parse(String body) {
+        return fromJson(deserialize(body));
+    }
+
+    /** The result is either one event (a map) or a batch (a list). */
+    public static Object deserialize(String body) {
         try {
-            Map<String, Object> root = (Map<String, Object>) JSON.deserializeUntyped(body);
+            return JSON.deserializeUntyped(body);
+        } catch (Exception e) {
+            throw new InvalidEventException('Malformed JSON');
+        }
+    }
+
+    public static OrderEvent fromJson(Object node) {
+        try {
+            Map<String, Object> root = (Map<String, Object>) node;
             Map<String, Object> header = (Map<String, Object>) root.get('event');
             Map<String, Object> data = (Map<String, Object>) root.get('data');
             if (header == null || data == null) {
@@ -40,7 +53,7 @@ public with sharing class OrderEvent {
         } catch (InvalidEventException e) {
             throw e;
         } catch (Exception e) {
-            // Malformed JSON, wrong value types or an unparseable timestamp.
+            // Wrong value types or an unparseable timestamp.
             throw new InvalidEventException('Malformed event payload');
         }
     }

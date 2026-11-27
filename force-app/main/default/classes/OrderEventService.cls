@@ -71,7 +71,10 @@ public without sharing class OrderEventService {
         Map<String, External_Order__c> orders = lockOrders(newEvents);
         Map<String, External_Order__c> changed = new Map<String, External_Order__c>();
 
-        for (Integer position : fresh.keySet()) {
+        for (Integer position = 0; position < events.size(); position++) {
+            if (!fresh.containsKey(position)) {
+                continue;
+            }
             OrderEvent event = events[position];
             External_Order__c record = orders.get(event.orderId);
             if (record == null) {

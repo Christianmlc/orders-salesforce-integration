@@ -157,6 +157,81 @@ private class OrderEventRestResourceTest {
         Assert.isTrue(log.Message__c.contains('secret is not configured'));
     }
 
+    @IsTest
+    static void batchReachesExpectedState() {
+        Test.setMock(HttpCalloutMock.class, new OrdersMock(200));
+        Test.startTest();
+        String results = sendBatch(new List<String>{
+            body('evt_001', 'inProgress', 'ord_77d1e9'),
+            body('evt_002', 'waitingForParticipant', 'ord_77d1e9'),
+            body('evt_001', 'inProgress', 'ord_77d1e9'),
+            body('evt_004', 'sent', 'ord_77d1e9'),
+            body('evt_003', 'cleared', 'ord_52ab10')
+        });
+        Test.stopTest();
+
+        Assert.areEqual('applied,applied,duplicate,applied,applied', results);
+        Assert.areEqual(1, [SELECT COUNT() FROM External_Order__c
+            WHERE Orders_Order_Id__c = 'ord_77d1e9' AND Status__c = 'sent']);
+    }
+
+    @IsTest
+    static void badItemsDoNotBlockTheRestOfABatch() {
+        Test.setMock(HttpCalloutMock.class, new OrdersMock(200));
+        Test.startTest();
+        String results = sendBatch(new List<String>{
+            body('evt_b', 'sent', 'ord_1'),
+            '{"nope":1}',
+            '42',
+            body('evt_c', 'archived', 'ord_1'),
+            body('evt_a', 'inProgress', 'ord_1')
+        });
+        Test.stopTest();
+
+        Assert.areEqual('applied,invalid,invalid,ignored,superseded', results);
+        Assert.areEqual(2, [SELECT COUNT() FROM Order_Event__c]);
+        Assert.areEqual(2, [SELECT COUNT() FROM Apex_Log__c WHERE Result__c = 'invalid']);
+    }
+
+    @IsTest
+    static void largestBatchStaysWithinLimits() {
+        List<String> items = new List<String>();
+        for (Integer i = 0; i < OrderEventRestResource.MAX_BATCH_SIZE; i++) {
+            items.add(body('evt_' + i, 'sent', 'ord_' + i));
+        }
+        Test.setMock(HttpCalloutMock.class, new OrdersMock(200));
+        Test.startTest();
+        sendBatch(items);
+        Test.stopTest();
+        Assert.areEqual(OrderEventRestResource.MAX_BATCH_SIZE, [SELECT COUNT() FROM External_Order__c]);
+    }
+
+    @IsTest
+    static void rejectsEmptyAndOversizedBatches() {
+        List<String> items = new List<String>();
+        for (Integer i = 0; i <= OrderEventRestResource.MAX_BATCH_SIZE; i++) {
+            items.add('{}');
+        }
+        String oversized = '[' + String.join(items, ',') + ']';
+
+        Assert.areEqual(400, call('[]', sign('[]')).statusCode);
+        Assert.areEqual(413, call(oversized, sign(oversized)).statusCode);
+        Assert.areEqual(0, [SELECT COUNT() FROM Order_Event__c]);
+    }
+
+    private static String sendBatch(List<String> items) {
+        String payload = '[' + String.join(items, ',') + ']';
+        RestResponse response = call(payload, sign(payload));
+        Assert.areEqual(200, response.statusCode, response.responseBody.toString());
+        Map<String, Object> parsed =
+            (Map<String, Object>) JSON.deserializeUntyped(response.responseBody.toString());
+        List<String> results = new List<String>();
+        for (Object item : (List<Object>) parsed.get('results')) {
+            results.add((String) ((Map<String, Object>) item).get('result'));
+        }
+        return String.join(results, ',');
+    }
+
     private static String body(String eventId, String status, String orderId) {
         return JSON.serialize(new Map<String, Object>{
             'subscriptionId' => 'sub_test',
