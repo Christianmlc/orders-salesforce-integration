@@ -93,7 +93,9 @@ public without sharing class OrderEnrichmentJob implements Queueable, Database.A
         touched.addAll(errors.keySet());
         // Re-read under lock: events may have advanced the status during the callouts.
         List<External_Order__c> records = [
-            SELECT Id, Status__c FROM External_Order__c WHERE Id IN :touched FOR UPDATE
+            SELECT Id, Orders_Order_Id__c, Status__c FROM External_Order__c
+            WHERE Id IN :touched
+            FOR UPDATE
         ];
         for (External_Order__c record : records) {
             OrdersApiClient.OrderDetails details = orders.get(record.Id);
@@ -110,6 +112,20 @@ public without sharing class OrderEnrichmentJob implements Queueable, Database.A
             record.Sync_Error__c = errors.get(record.Id);
         }
         update records;
+        logFailures(records, errors);
+    }
+
+    private void logFailures(List<External_Order__c> records, Map<Id, String> errors) {
+        List<Apex_Log__c> logs = new List<Apex_Log__c>();
+        for (External_Order__c record : records) {
+            if (errors.containsKey(record.Id)) {
+                Apex_Log__c log = ApexLogger.entry(ApexLogger.Level.WARNING, 'OrderEnrichmentJob',
+                    'Attempt ' + attempt + ': ' + errors.get(record.Id));
+                log.Orders_Order_Id__c = record.Orders_Order_Id__c;
+                logs.add(log);
+            }
+        }
+        ApexLogger.save(logs);
     }
 
     private void scheduleRemaining(List<String> remaining, OrdersApiClient.ApiException backOff) {
@@ -118,7 +134,8 @@ public without sharing class OrderEnrichmentJob implements Queueable, Database.A
         }
         Integer nextAttempt = backOff == null ? 1 : attempt + 1;
         if (nextAttempt > MAX_ATTEMPTS) {
-            System.debug(LoggingLevel.ERROR, 'Gave up enriching orders: ' + remaining);
+            ApexLogger.save(new List<Apex_Log__c>{ ApexLogger.entry(ApexLogger.Level.ERROR,
+                'OrderEnrichmentJob', 'Gave up enriching orders: ' + String.join(remaining, ', ')) });
             return;
         }
         Integer delayMinutes = 0;

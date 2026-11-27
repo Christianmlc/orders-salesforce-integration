@@ -22,6 +22,7 @@ Order record page: orderLines (LWC) -> OrderLinesController --GET--> Orders API 
 | `OrdersApiClient` | Callouts and API error classification |
 | `OrderEnrichmentJob` | Fetches missing data, backs off, records failures |
 | `OrderLinesController` | Live read for the UI |
+| `ApexLogger` | Best-effort writes to `Apex_Log__c` |
 
 ## What is stored and what is read live
 
@@ -53,7 +54,7 @@ race, one fails on the unique ID, returns 500 and succeeds on redelivery.
 | Response | Meaning |
 |---|---|
 | `200` `applied` / `superseded` / `duplicate` | Safely recorded |
-| `200` `ignored` | Authentic but unknown event type; retrying cannot help (logged only) |
+| `200` `ignored` | Authentic but unknown event type; retrying cannot help (only logged) |
 | `400` | Signed but malformed payload |
 | `401` | Missing or invalid signature |
 | `500` | Nothing committed; redelivery is safe (includes a missing secret) |
@@ -62,6 +63,12 @@ race, one fails on the unique ID, returns 500 and succeeds on redelivery.
 handles 20 orders per run, honours `Retry-After` (rounded up to minutes, maximum 10), makes up
 to 5 attempts, and writes the problem to `Sync Error`. It fetches once per record; if the API
 reports a later status than we hold, it is applied.
+
+**Logging.** Every request that reaches the endpoint writes one `Apex_Log__c` record (level,
+result, HTTP status, event and order IDs). Failed enrichment attempts are logged too. Errors
+keep the stack trace, and authentic requests that failed keep their body. Open the *Apex Logs*
+tab to see them. Not logged: failures of the live lines component (a cacheable read cannot
+write) and unhandled platform errors, which roll the log back with everything else.
 
 **Bulk safety.** `OrderEventService.process` takes a list, with no SOQL or DML inside loops
 over events (tested with 200).
@@ -150,16 +157,21 @@ sf apex run test --class-names OrderEventRestResourceTest --code-coverage --resu
    ID deduplication covers replay, and rotation can be added later.
 10. **Who may see orders and amounts?** *Assumed:* anyone who can see the Account and has the
     permission set.
-11. **How long must the event log be kept?** *Assumed:* indefinitely for this exercise.
+11. **How long must the event log and Apex logs be kept?** *Assumed:* indefinitely for this
+    exercise.
+12. **Will Orders ever send several events in one request?** *Assumed:* no, the spec shows one
+    event per request, and an array is rejected with `400`. The service already takes a list,
+    so batching would mainly change parsing and the response. We would also need to agree a
+    maximum size and whether one bad event fails the whole batch.
 
 ## Deliberately left out
 
 - Backfill and scheduled reconciliation from `GET /accounts/{id}/orders`, including recovery
   after a suspended subscription. This is the first thing I would add.
-- A durable error log and alerting. Failed requests roll back and appear only in debug logs;
-  enrichment gives up after 5 attempts with no replay button.
+- Alerting on errors, and a replay button. Enrichment gives up after 5 attempts.
 - Consolidating enrichment jobs to protect the rate limit under bursts.
-- Purging old `Order_Event__c` rows (Developer Edition storage is small).
+- Purging old `Order_Event__c` and `Apex_Log__c` rows (Developer Edition storage is small).
+  Successful requests are logged too, which a production setup would likely make configurable.
 - Secret rotation with two active secrets, and encrypted storage. The secret is a protected
   custom setting, visible to administrators in an unmanaged org.
 - Live display of line changes without a page refresh, and further UI work.

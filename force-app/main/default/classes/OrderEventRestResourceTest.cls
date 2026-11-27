@@ -117,6 +117,46 @@ private class OrderEventRestResourceTest {
         }
     }
 
+    @IsTest
+    static void everyRequestIsLogged() {
+        Test.setMock(HttpCalloutMock.class, new OrdersMock(500));
+        Test.startTest();
+        String payload = body('evt_a', 'sent', 'ord_1');
+        send(payload);
+        send(payload);
+        call(payload, 'deadbeef');
+        call('[]', sign('[]'));
+        Test.stopTest();
+
+        Map<String, Apex_Log__c> logs = new Map<String, Apex_Log__c>();
+        for (Apex_Log__c log : [
+            SELECT Level__c, Result__c, Status_Code__c, Payload__c
+            FROM Apex_Log__c
+            WHERE Source__c = 'OrderEventRestResource'
+        ]) {
+            logs.put(log.Result__c + ' ' + log.Status_Code__c, log);
+        }
+        Assert.areEqual('Info', logs.get('applied 200').Level__c);
+        Assert.isTrue(logs.containsKey('duplicate 200'));
+        Assert.isNull(logs.get('rejected 401').Payload__c, 'Untrusted bodies are not stored');
+        Assert.areEqual('[]', logs.get('rejected 400').Payload__c);
+        Assert.isTrue(
+            [SELECT COUNT() FROM Apex_Log__c WHERE Source__c = 'OrderEnrichmentJob'] > 0,
+            'Failed callouts are logged');
+    }
+
+    @IsTest
+    static void unexpectedFailureReturns500AndKeepsTheLog() {
+        delete [SELECT Id FROM Orders_Settings__c];
+
+        RestResponse response = call(body('evt_a', 'sent', 'ord_1'), 'deadbeef');
+
+        Assert.areEqual(500, response.statusCode);
+        Apex_Log__c log = [SELECT Level__c, Message__c, Stack_Trace__c FROM Apex_Log__c];
+        Assert.areEqual('Error', log.Level__c);
+        Assert.isTrue(log.Message__c.contains('secret is not configured'));
+    }
+
     private static String body(String eventId, String status, String orderId) {
         return JSON.serialize(new Map<String, Object>{
             'subscriptionId' => 'sub_test',
