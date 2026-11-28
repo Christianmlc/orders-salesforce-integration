@@ -203,8 +203,16 @@ sf apex run test --class-names OrderEventRestResourceTest --code-coverage --resu
     accepted. We would confirm who signs the batch, its maximum size, its envelope, and
     whether the sender reads per-item results.
 
+13. **Should orders relate to an Opportunity, as in a CPQ quote-to-order flow, and carry
+    products?** *Assumed:* no. Orders sends only an account ID, so orders hang from the Account.
+    Linking to whichever Opportunity is open would be a guess: there may be none or several.
+    With an originating opportunity or quote ID, I would move to standard `Order` and
+    `OrderItem` under the Opportunity, mapping line types to products.
+
 ## Deliberately left out
 
+- Opportunity, product and CPQ relationships, until Orders can identify the originating
+  opportunity or quote (see question 13).
 - Backfill and scheduled reconciliation from `GET /accounts/{id}/orders`, including recovery
   after a suspended subscription. This is the first thing I would add.
 - Isolating a failing record inside a batch so the others still commit.
